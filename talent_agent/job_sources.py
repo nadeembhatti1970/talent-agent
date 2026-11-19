@@ -64,10 +64,22 @@ def fetch_jobs(
         )
     if len(set(sources)) != len(sources):
         raise ValueError("JOB_SOURCE must not contain duplicate sources")
-    results = [
-        fetchers[source](keywords, location, date_posted, max_results)
-        for source in sources
-    ]
+    results: list[list[dict[str, Any]]] = []
+    for source in sources:
+        try:
+            results.append(fetchers[source](keywords, location, date_posted, max_results))
+        except Exception as exc:
+            # A single source timeout, rate limit, or malformed payload must
+            # not abort the whole search. Keep results from the other sources
+            # and let the pipeline continue with the next query.
+            print(
+                f"   ⚠️ {source} search failed for '{keywords}' in "
+                f"{location or 'any location'}: {type(exc).__name__}: {exc}. "
+                "Continuing with the other sources.",
+                file=sys.stderr,
+                flush=True,
+            )
+            results.append([])
     interleaved = [
         jobs[index]
         for index in range(max((len(jobs) for jobs in results), default=0))

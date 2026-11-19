@@ -57,6 +57,48 @@ class ResumeTests(unittest.TestCase):
                 ["jobspy-0", "reed-0", "jobspy-1", "reed-1"],
             )
 
+    def test_source_timeout_does_not_abort_the_search(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            root = Path(temporary_dir)
+            cv_path = root / "cv.txt"
+            cv_path.write_text("Candidate CV", encoding="utf-8")
+            researcher = Mock()
+            researcher.normalize.side_effect = lambda jobs, *_: jobs
+            analyst = Mock()
+            analyst.evaluate.return_value = []
+            with (
+                patch.dict(os.environ, {"JOB_SOURCE": "jobspy,reed"}),
+                patch(
+                    "talent_agent.job_sources.fetch_jobspy_jobs",
+                    return_value=[{
+                        "id": "jobspy-1",
+                        "title": "Platform Engineer",
+                        "company": "Example Ltd",
+                        "location": "London",
+                        "description": "Platform engineering role.",
+                        "employment_type": "permanent",
+                    }],
+                ),
+                patch(
+                    "talent_agent.job_sources.fetch_reed_jobs",
+                    side_effect=TimeoutError("Reed timed out"),
+                ),
+                patch("sys.stderr"),
+                patch("talent_agent.pipeline.ResearcherAgent", return_value=researcher),
+                patch("talent_agent.pipeline.CareerAnalystAgent", return_value=analyst),
+                patch("talent_agent.pipeline.SummaryReportWriterAgent"),
+            ):
+                output_dir = run_pipeline(
+                    jobs_path=None, search=True, cv_path=cv_path,
+                    locations=["London"], keywords=["Platform Engineer"],
+                    employment_types=["permanent"], max_results=5,
+                    output_root=root / "outputs", dated_subfolders=False,
+                    tracker_formats=["csv"],
+                )
+
+            raw_jobs = json.loads((output_dir / "raw_jobs.json").read_text(encoding="utf-8"))
+            self.assertEqual([job["job_id"] for job in raw_jobs], ["jobspy-1"])
+
     def test_search_config_accepts_a_location_list_and_legacy_location(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_dir:
             config_path = Path(temporary_dir) / "search.json"

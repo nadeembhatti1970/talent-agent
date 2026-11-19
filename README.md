@@ -80,7 +80,7 @@ Use `--tracker-format html --tracker-format csv` to generate both tracker format
 JOB_SOURCE=jobspy,reed
 ```
 
-Each source needs its own dependencies and credentials. Sources are queried in the listed order and their results are interleaved before applying `max_results` to each keyword, employment type, and location search. Errors returned by a configured source stop the run rather than silently omitting it; JobSpy may still report individual site errors and return partial results. Duplicate sources and invalid names are rejected.
+Each source needs its own dependencies and credentials. Sources are queried in the listed order and their results are interleaved before applying `max_results` to each keyword, employment type, and location search. A source timeout, rate limit, or malformed response is logged and skipped for that query; the search continues with the remaining sources and the next query. If every source fails for a query, that query contributes no listings instead of stopping the run. Duplicate sources and invalid names are still rejected.
 
 | `JOB_SOURCE` | Cost | Setup |
 |---|---|---|

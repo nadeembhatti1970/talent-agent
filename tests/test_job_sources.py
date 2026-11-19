@@ -51,14 +51,36 @@ class JobSourceTests(unittest.TestCase):
                 jobspy.assert_not_called()
                 reed.assert_not_called()
 
-    def test_source_error_is_not_silently_ignored(self) -> None:
+    def test_source_error_is_logged_and_does_not_stop_other_sources(self) -> None:
         with (
             patch.dict(os.environ, {"JOB_SOURCE": "jobspy,reed"}),
-            patch("talent_agent.job_sources.fetch_jobspy_jobs", return_value=[{"id": 1}]),
-            patch("talent_agent.job_sources.fetch_reed_jobs", side_effect=RuntimeError("Reed unavailable")),
+            patch("talent_agent.job_sources.fetch_jobspy_jobs", return_value=[{"id": 1}]) as jobspy,
+            patch(
+                "talent_agent.job_sources.fetch_reed_jobs",
+                side_effect=RuntimeError("Reed unavailable"),
+            ) as reed,
+            patch("sys.stderr"),
         ):
-            with self.assertRaisesRegex(RuntimeError, "Reed unavailable"):
-                fetch_jobs("x", "London", "past_week", 5)
+            result = fetch_jobs("x", "London", "past_week", 5)
+
+        self.assertEqual(result, [{"id": 1}])
+        jobspy.assert_called_once()
+        reed.assert_called_once()
+
+    def test_all_source_errors_return_an_empty_result_instead_of_crashing(self) -> None:
+        with (
+            patch.dict(os.environ, {"JOB_SOURCE": "jobspy,reed"}),
+            patch(
+                "talent_agent.job_sources.fetch_jobspy_jobs",
+                side_effect=RuntimeError("LinkedIn unavailable"),
+            ),
+            patch(
+                "talent_agent.job_sources.fetch_reed_jobs",
+                side_effect=TimeoutError("Reed timed out"),
+            ),
+            patch("sys.stderr"),
+        ):
+            self.assertEqual(fetch_jobs("x", "London", "past_week", 5), [])
 
     def test_reed_results_normalize(self) -> None:
         payload = {"results": [{
