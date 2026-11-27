@@ -34,19 +34,14 @@
     "leamington",
     "kenilworth",
     "rugby",
-    "stratford-upon-avon",
-    "manchester",
-    "leeds",
-    "bristol",
-    "edinburgh"
+    "stratford-upon-avon"
   ],
   "employment_types": [
     "contract"
   ],
   "workplace_arrangements": [
     "remote",
-    "hybrid",
-    "onsite"
+    "hybrid"
   ],
   "currency": "GBP",
   "minimum_day_rate": 600,

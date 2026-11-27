@@ -33,6 +33,14 @@ from .reviewer import (
 )
 
 
+def _canonical_number(value: float | int | None) -> float | int | None:
+    """Keep resume identity stable when a config int is passed through a float CLI option."""
+    if value is None:
+        return None
+    number = float(value)
+    return int(number) if number.is_integer() else number
+
+
 def run_pipeline(
     *, jobs_path: Path | None, search: bool, cv_path: Path,
     resume_from: Path | None = None,
@@ -91,15 +99,15 @@ def run_pipeline(
     candidate["review_linkedin_profile"] = review_linkedin_profile
     candidate["locations"] = search_locations
     if minimum_day_rate is not None:
-        candidate["minimum_day_rate"] = minimum_day_rate
+        candidate["minimum_day_rate"] = _canonical_number(minimum_day_rate)
     if minimum_annual_salary is not None:
-        candidate["minimum_annual_salary"] = minimum_annual_salary
+        candidate["minimum_annual_salary"] = _canonical_number(minimum_annual_salary)
     candidate["currency"] = currency
     candidate["employment_types"] = employment_types or ["contract", "permanent"]
     candidate["workplace_arrangements"] = workplace_arrangements or ["hybrid", "onsite", "remote"]
-    candidate["min_tech_overlap"] = min_tech_overlap
+    candidate["min_tech_overlap"] = _canonical_number(min_tech_overlap)
     candidate["role_family_gate"] = role_family_gate
-    candidate["reapply_after_days"] = reapply_after_days
+    candidate["reapply_after_days"] = _canonical_number(reapply_after_days)
     state_path: Path | None = None
     if resume_from is not None:
         output_dir = resume_from.expanduser().resolve()
@@ -506,11 +514,19 @@ def run_pipeline(
     )
     applications: list[dict[str, Any]] = []
     seen_application_keys: dict[str, str] = {}
+    skipped = {
+        "previously_applied": 0,
+        "duplicate_role": 0,
+        "filtered_role_family": 0,
+        "filtered_tech_overlap": 0,
+        "queued_max_applications": 0,
+    }
     for job in prioritized:
         key = application_key(job)
         if key in seen_application_keys:
             job["application_status"] = "duplicate_role"
             job["duplicate_of"] = seen_application_keys[key]
+            skipped["duplicate_role"] += 1
             continue
         seen_application_keys[key] = str(job.get("job_id", ""))
         previous = (
@@ -522,10 +538,13 @@ def run_pipeline(
             job["application_status"] = "previously_applied"
             job["previously_applied"] = previous.get("last_applied_at", "")
             job["previous_application"] = previous
+            skipped["previously_applied"] += 1
             continue
         passed, reason = application_gate(job, min_tech_overlap, role_family_gate)
         if not passed:
             job["application_status"] = reason
+            if reason in skipped:
+                skipped[reason] += 1
             continue
         job["application_status"] = "eligible"
         applications.append(job)
@@ -533,6 +552,7 @@ def run_pipeline(
     if max_applications is not None and max_applications >= 0 and len(applications) > max_applications:
         for job in applications[max_applications:]:
             job["application_status"] = "queued_max_applications"
+            skipped["queued_max_applications"] += 1
         applications = applications[:max_applications]
     write_json(prioritized_path, prioritized)
     if applications:
@@ -542,6 +562,13 @@ def run_pipeline(
         )
     else:
         say("   🎯 No roles passed the application fit, ledger, and volume gates.")
+    skipped_summary = ", ".join(
+        f"{count} {reason.replace('_', ' ')}"
+        for reason, count in skipped.items()
+        if count
+    )
+    if skipped_summary:
+        say(f"   ↩️ Skipped {skipped_summary}.")
 
     cv_editor_data = read_json_object(cv_editor_path)
     cv_outputs = cv_editor_data.get("outputs", {})

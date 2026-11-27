@@ -88,6 +88,9 @@ class RoleFamilyGateTests(unittest.TestCase):
             "Cloud Infrastructure Engineer",
             "Python Automation Engineer",
             "MLOps Engineer",
+            "Senior Cloud Security Engineer",
+            "DevSecOps Engineer",
+            "Cyber Security Architect",
         ):
             with self.subTest(title=title):
                 self.assertTrue(classify_role_family({"title": title}))
@@ -99,7 +102,7 @@ class RoleFamilyGateTests(unittest.TestCase):
         self.assertEqual(reason, "filtered_role_family")
 
     def test_unrelated_platform_and_automation_products_are_not_family_matches(self) -> None:
-        for title in ("Lead Power Platform Developer", "API Automation Tester"):
+        for title in ("Lead Power Platform Developer", "API Automation Tester", "Security Guard"):
             with self.subTest(title=title):
                 self.assertEqual(classify_role_family({"title": title}), "")
 

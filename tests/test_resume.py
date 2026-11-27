@@ -11,11 +11,17 @@ from talent_agent.analyst import CareerAnalystAgent
 from talent_agent.cli import build_parser
 from talent_agent.documents import DocumentReviewRejectedError
 from talent_agent.llm import ModelResponseError
-from talent_agent.pipeline import run_pipeline
+from talent_agent.pipeline import _canonical_number, run_pipeline
 from talent_agent.search_config import load_search_config
 
 
 class ResumeTests(unittest.TestCase):
+    def test_resume_identity_treats_equivalent_numbers_the_same(self) -> None:
+        self.assertEqual(_canonical_number(30), _canonical_number(30.0))
+        self.assertEqual(_canonical_number(60.0), 60)
+        self.assertEqual(_canonical_number(30.5), 30.5)
+        self.assertIsNone(_canonical_number(None))
+
     def test_multiple_sources_are_combined_before_per_query_limit(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_dir:
             root = Path(temporary_dir)

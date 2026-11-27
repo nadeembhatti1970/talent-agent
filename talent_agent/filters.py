@@ -51,6 +51,12 @@ _ANNUAL_SALARY_FLOOR = 20_000
 _ROLE_FAMILIES = (
     ("sre", re.compile(r"\bsite\s+reliability\b|\bsre\b", re.IGNORECASE)),
     ("devops", re.compile(r"\bdevops\b|\bdev\s+ops\b", re.IGNORECASE)),
+    ("security", re.compile(
+        r"\bsecurity\s+(?:engineer|engineering|architect|specialist|consultant|lead)\b|"
+        r"\b(?:cyber|cloud|application|information|network)\s+security\b|"
+        r"\bdevsecops\b|\bdevsec\b",
+        re.IGNORECASE,
+    )),
     ("platform", re.compile(
         r"\bplatform\s+(?:engineer|engineering|architect|lead|manager|specialist|consultant)\b|"
         r"\b(?:engineer|engineering|architect|lead|manager|specialist|consultant)\s+platform\b",
