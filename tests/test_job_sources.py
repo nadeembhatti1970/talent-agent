@@ -1,8 +1,19 @@
+import logging
 import os
 import unittest
 from unittest.mock import MagicMock, patch
 
-from talent_agent.job_sources import fetch_adzuna_jobs, fetch_jobs, fetch_reed_jobs
+import pandas
+
+from talent_agent.job_sources import (
+    _JOBSPY_429_STATE,
+    _JobSpyRateLimitFilter,
+    _jobspy_proxies,
+    fetch_adzuna_jobs,
+    fetch_jobspy_jobs,
+    fetch_jobs,
+    fetch_reed_jobs,
+)
 from talent_agent.researcher import normalize_jobs
 
 
@@ -114,6 +125,74 @@ class JobSourceTests(unittest.TestCase):
         ):
             jobs = normalize_jobs(fetch_adzuna_jobs("sre", "Leeds", "past_week", 5))
         self.assertEqual((jobs[0]["company"], jobs[0]["employment_type"]), ("Beta", "permanent"))
+
+
+class JobSpyRateLimitTests(unittest.TestCase):
+    def setUp(self) -> None:
+        _JOBSPY_429_STATE["count"] = 0
+        _JOBSPY_429_STATE["warned"] = False
+
+    def test_429_filter_suppresses_repeated_errors_and_warns_once(self) -> None:
+        rate_limit_filter = _JobSpyRateLimitFilter()
+        record = logging.LogRecord(
+            "jobspy.linkedin", logging.ERROR, __file__, 1,
+            "response status code 429 (blocked: use a proxy)", None, None,
+        )
+        normal = logging.LogRecord(
+            "jobspy.linkedin", logging.INFO, __file__, 1, "search page: 1", None, None,
+        )
+        with patch("sys.stderr") as stderr:
+            self.assertFalse(rate_limit_filter.filter(record))
+            self.assertFalse(rate_limit_filter.filter(record))
+            self.assertTrue(rate_limit_filter.filter(normal))
+
+        self.assertEqual(_JOBSPY_429_STATE["count"], 2)
+        self.assertTrue(_JOBSPY_429_STATE["warned"])
+        self.assertGreaterEqual(stderr.write.call_count, 1)
+
+    def test_proxy_environment_is_parsed(self) -> None:
+        with patch.dict(os.environ, {"JOBSPY_PROXIES": "http://a:1, http://b:2"}):
+            self.assertEqual(_jobspy_proxies(), ["http://a:1", "http://b:2"])
+        with patch.dict(os.environ, {"JOBSPY_PROXIES": ""}, clear=False):
+            self.assertIsNone(_jobspy_proxies())
+
+    def test_jobspy_passes_proxies_and_retries_a_blocked_linkedin_query(self) -> None:
+        calls = {"count": 0}
+
+        def fake_scrape(**kwargs):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                logging.getLogger("jobspy.linkedin").error(
+                    "response status code 429 (blocked: use a proxy)"
+                )
+                return pandas.DataFrame()
+            return pandas.DataFrame([{
+                "site": "linkedin",
+                "id": "1",
+                "title": "Platform Engineer",
+                "company": "Example Ltd",
+                "location": "London",
+                "job_url": "https://linkedin.com/jobs/view/1",
+                "description": "Platform role",
+            }])
+
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "JOBSPY_SITES": "linkedin",
+                    "JOBSPY_PROXIES": "http://proxy:8080",
+                    "JOBSPY_RETRY_DELAY_SECONDS": "0",
+                },
+            ),
+            patch("jobspy.scrape_jobs", side_effect=fake_scrape) as scrape,
+            patch("sys.stderr"),
+        ):
+            jobs = fetch_jobspy_jobs("Platform Engineer contract", "London", "past_week", 5)
+
+        self.assertEqual(calls["count"], 2)
+        self.assertEqual(scrape.call_args.kwargs["proxies"], ["http://proxy:8080"])
+        self.assertEqual(jobs[0]["title"], "Platform Engineer")
 
 
 if __name__ == "__main__":

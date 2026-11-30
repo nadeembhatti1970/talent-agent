@@ -91,6 +91,8 @@ Each source needs its own dependencies and credentials. Sources are queried in t
 
 `jobspy` scrapes LinkedIn's public guest pages, which LinkedIn's terms prohibit and which it rate-limits; use it for low-volume personal searches. `reed` and `adzuna` are official APIs and the safest choice. When `max_results` is `null`, these sources fall back to 50 results per search.
 
+LinkedIn 429 responses are rate limits, not fatal errors. The pipeline suppresses JobSpy's repeated `ERROR:jobspy.linkedin ... 429` lines, prints one concise warning, keeps any partial results, and retries a fully blocked LinkedIn query once. To improve coverage, set `JOBSPY_PROXIES` to a comma-separated proxy list, or increase `JOBSPY_QUERY_DELAY_SECONDS` to space queries out. `JOBSPY_RETRY_DELAY_SECONDS` controls the delay before the single retry.
+
 ## Search with Apify
 
 With `JOB_SOURCE=apify`, the Researcher can call an Apify actor if `APIFY_API_TOKEN` is configured:

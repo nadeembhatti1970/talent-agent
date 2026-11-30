@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 import os
 import sys
+import time
 from collections import Counter
-from typing import Any
+from contextlib import contextmanager
+from typing import Any, Iterator
 
 import pandas
 import requests
@@ -44,6 +47,72 @@ def _split_employment_type(keywords: str) -> tuple[str, str | None]:
     if kind in {"contract", "permanent"}:
         return base.strip(), kind
     return keywords.strip(), None
+
+
+_JOBSPY_429_STATE = {"count": 0, "warned": False}
+
+
+class _JobSpyRateLimitFilter(logging.Filter):
+    """Replace JobSpy's repeated 429 error lines with one actionable warning."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if "429" not in record.getMessage():
+            return True
+        _JOBSPY_429_STATE["count"] += 1
+        if not _JOBSPY_429_STATE["warned"]:
+            _JOBSPY_429_STATE["warned"] = True
+            print(
+                "   ⚠️ LinkedIn rate limit (429) encountered; continuing with partial "
+                "results from the other sources. Set JOBSPY_PROXIES to improve coverage.",
+                file=sys.stderr,
+                flush=True,
+            )
+        return False
+
+
+@contextmanager
+def _suppress_jobspy_rate_limit_logs() -> Iterator[None]:
+    loggers = [logging.getLogger("jobspy"), logging.getLogger("jobspy.linkedin")]
+    rate_limit_filter = _JobSpyRateLimitFilter()
+    for logger in loggers:
+        logger.addFilter(rate_limit_filter)
+    try:
+        yield
+    finally:
+        for logger in loggers:
+            logger.removeFilter(rate_limit_filter)
+
+
+def _jobspy_proxies() -> list[str] | None:
+    raw = os.getenv("JOBSPY_PROXIES") or os.getenv("JOBSPY_PROXY") or ""
+    proxies = [value.strip() for value in raw.split(",") if value.strip()]
+    return proxies or None
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _scrape_jobspy_with_retry(
+    scrape_jobs: Any, kwargs: dict[str, Any], site: str
+) -> Any:
+    """Retry a fully blocked LinkedIn query once; keep partial results as-is."""
+    attempts = 2 if site == "linkedin" else 1
+    retry_delay = _env_float("JOBSPY_RETRY_DELAY_SECONDS", 5)
+    frame = None
+    for attempt in range(attempts):
+        before = _JOBSPY_429_STATE["count"]
+        with _suppress_jobspy_rate_limit_logs():
+            frame = scrape_jobs(**kwargs)
+        rate_limited = _JOBSPY_429_STATE["count"] > before
+        if rate_limited and getattr(frame, "empty", False) and attempt + 1 < attempts:
+            time.sleep(retry_delay)
+            continue
+        return frame
+    return frame
 
 
 def fetch_jobs(
@@ -116,6 +185,8 @@ def fetch_jobspy_jobs(
     base_terms, _, trailing = keywords.rpartition(" ")
     job_type = {"contract": "contract", "permanent": "fulltime"}.get(trailing.lower())
     hours = _hours_old(date_posted)
+    proxies = _jobspy_proxies()
+    query_delay = _env_float("JOBSPY_QUERY_DELAY_SECONDS", 0)
     frames = []
     for site in sites:
         kwargs: dict[str, Any] = {
@@ -127,13 +198,17 @@ def fetch_jobspy_jobs(
             "country_indeed": country,
             "verbose": 0,
         }
+        if proxies:
+            kwargs["proxies"] = proxies
         if site != "linkedin" and job_type:
             kwargs["search_term"] = base_terms
             kwargs["job_type"] = job_type
         if hours is not None:
             kwargs["hours_old"] = hours
+        if site == "linkedin" and query_delay > 0:
+            time.sleep(query_delay)
         try:
-            frames.append(scrape_jobs(**kwargs))
+            frames.append(_scrape_jobspy_with_retry(scrape_jobs, kwargs, site))
         except Exception as exc:
             # One blocked or failing site must not discard results from the others.
             print(f"   ⚠️ JobSpy {site} search failed: {exc}", file=sys.stderr, flush=True)
