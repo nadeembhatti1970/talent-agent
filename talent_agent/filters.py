@@ -63,7 +63,8 @@ _ROLE_FAMILIES = (
         re.IGNORECASE,
     )),
     ("cloud", re.compile(
-        r"\bcloud\s+(?:engineer|engineering|architect|infrastructure|platform|specialist|consultant)\b|"
+        r"\bcloud\s+(?:(?:network|security|data|application|solutions?)\s+)?"
+        r"(?:engineer|engineering|architect|infrastructure|platform|specialist|consultant)\b|"
         r"\b(?:engineer|architect|specialist|consultant)\s+cloud\b",
         re.IGNORECASE,
     )),

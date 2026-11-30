@@ -89,6 +89,7 @@ class RoleFamilyGateTests(unittest.TestCase):
             "Python Automation Engineer",
             "MLOps Engineer",
             "Senior Cloud Security Engineer",
+            "Cloud Network Engineer",
             "DevSecOps Engineer",
             "Cyber Security Architect",
         ):
