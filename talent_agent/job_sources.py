@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import html
 import logging
 import os
+import re
 import sys
 import time
 from collections import Counter
@@ -94,6 +96,81 @@ def _env_float(name: str, default: float) -> float:
         return float(os.getenv(name, str(default)))
     except ValueError:
         return default
+
+
+_LINKEDIN_DESCRIPTION_PATTERNS = (
+    re.compile(
+        r'<div[^>]*class="[^"]*show-more-less-html__markup[^"]*"[^>]*>(.*?)</div>',
+        re.IGNORECASE | re.DOTALL,
+    ),
+    re.compile(
+        r'<div[^>]*class="[^"]*description__text[^"]*"[^>]*>(.*?)</div>',
+        re.IGNORECASE | re.DOTALL,
+    ),
+)
+
+
+def _clean_html_text(value: str) -> str:
+    text = re.sub(r"<br\s*/?>", "\n", value, flags=re.IGNORECASE)
+    text = re.sub(r"</p\s*>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = html.unescape(text)
+    return re.sub(r"[ \t]+", " ", text).strip()
+
+
+def _fetch_linkedin_description(url: str, proxies: list[str] | None = None) -> str:
+    """Recover a public LinkedIn job description when JobSpy returned an empty row."""
+    if "linkedin.com/jobs/view/" not in url:
+        return ""
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+        ),
+        "Accept-Language": "en-GB,en;q=0.9",
+    }
+    request_kwargs: dict[str, Any] = {"headers": headers, "timeout": 20}
+    if proxies:
+        proxy = proxies[0]
+        request_kwargs["proxies"] = {"http": proxy, "https": proxy}
+    try:
+        response = requests.get(url, **request_kwargs)
+    except requests.RequestException:
+        return ""
+    if response.status_code != 200:
+        return ""
+    for pattern in _LINKEDIN_DESCRIPTION_PATTERNS:
+        match = pattern.search(response.text)
+        if match:
+            text = _clean_html_text(match.group(1))
+            if len(text) >= 50:
+                return text
+    return ""
+
+
+def _enrich_linkedin_descriptions(
+    records: list[dict[str, Any]], proxies: list[str] | None
+) -> list[dict[str, Any]]:
+    limit = int(os.getenv("JOBSPY_ENRICH_LIMIT", "25") or 25)
+    delay = _env_float("JOBSPY_ENRICH_DELAY_SECONDS", 0.5)
+    enriched = 0
+    for record in records:
+        if enriched >= limit:
+            break
+        if str(record.get("description") or "").strip():
+            continue
+        url = str(record.get("url") or "")
+        if "linkedin.com/jobs/view/" not in url:
+            continue
+        description = _fetch_linkedin_description(url, proxies)
+        if description:
+            record["description"] = description
+            enriched += 1
+            if delay > 0:
+                time.sleep(delay)
+    if enriched:
+        print(f"   🔎 Recovered {enriched} missing LinkedIn description(s).", flush=True)
+    return records
 
 
 def _scrape_jobspy_with_retry(
@@ -241,7 +318,7 @@ def fetch_jobspy_jobs(
             "salary": salary,
             "source": site,
         })
-    return records
+    return _enrich_linkedin_descriptions(records, proxies)
 
 
 def fetch_reed_jobs(

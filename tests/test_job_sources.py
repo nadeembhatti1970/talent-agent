@@ -8,6 +8,8 @@ import pandas
 from talent_agent.job_sources import (
     _JOBSPY_429_STATE,
     _JobSpyRateLimitFilter,
+    _enrich_linkedin_descriptions,
+    _fetch_linkedin_description,
     _jobspy_proxies,
     fetch_adzuna_jobs,
     fetch_jobspy_jobs,
@@ -193,6 +195,48 @@ class JobSpyRateLimitTests(unittest.TestCase):
         self.assertEqual(calls["count"], 2)
         self.assertEqual(scrape.call_args.kwargs["proxies"], ["http://proxy:8080"])
         self.assertEqual(jobs[0]["title"], "Platform Engineer")
+
+
+class LinkedInDescriptionTests(unittest.TestCase):
+    def test_fetches_public_linkedin_description(self) -> None:
+        response = MagicMock(
+            status_code=200,
+            text=(
+                '<div class="show-more-less-html__markup">'
+                "<p>Hello &amp; welcome to this platform engineering role with Kubernetes and AWS.</p>"
+                "</div>"
+            ),
+        )
+        with patch("talent_agent.job_sources.requests.get", return_value=response):
+            description = _fetch_linkedin_description(
+                "https://www.linkedin.com/jobs/view/4496336153"
+            )
+
+        self.assertEqual(
+            description,
+            "Hello & welcome to this platform engineering role with Kubernetes and AWS.",
+        )
+
+    def test_enriches_empty_linkedin_records(self) -> None:
+        records = [
+            {"url": "https://www.linkedin.com/jobs/view/1", "description": ""},
+            {"url": "https://www.linkedin.com/jobs/view/2", "description": "Already present"},
+        ]
+        with (
+            patch(
+                "talent_agent.job_sources._fetch_linkedin_description",
+                return_value="Recovered description",
+            ) as fetch,
+            patch.dict(
+                os.environ,
+                {"JOBSPY_ENRICH_LIMIT": "5", "JOBSPY_ENRICH_DELAY_SECONDS": "0"},
+            ),
+        ):
+            _enrich_linkedin_descriptions(records, None)
+
+        self.assertEqual(records[0]["description"], "Recovered description")
+        self.assertEqual(records[1]["description"], "Already present")
+        fetch.assert_called_once()
 
 
 if __name__ == "__main__":
