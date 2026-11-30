@@ -17,7 +17,7 @@
     "United Kingdom"
   ],
   "github_profile_url": "https://github.com/nadeembhatti1970",
-  "date_posted": "past_24_hours",
+  "date_posted": "past_week",
   "max_results": 200,
   "allowed_location_terms": [
     "london",
@@ -33,8 +33,7 @@
     "stratford-upon-avon"
   ],
   "employment_types": [
-    "contract",
-    "permanent"
+    "contract"
   ],
   "workplace_arrangements": [
     "remote",
