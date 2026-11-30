@@ -134,7 +134,7 @@ Sources now use their native contract filters where available: Reed sends `contr
 
 ### Application fit and cross-run deduplication
 
-`min_tech_overlap` (default 60) and `role_family_gate` (default true) prevent strong compensation or seniority from carrying a poor technical fit into document generation. The gate recognises DevOps, Platform, SRE, Cloud, Infrastructure, Automation, MLOps, Build/Release, and Security/DevSecOps titles; set `role_family_gate: false` or pass `--no-role-family-gate` to disable it. Roles below `min_tech_overlap` are marked `filtered_tech_overlap`; raise or lower the threshold to tune the application pool.
+`min_tech_overlap` (code default 60; the supplied configs use 55) and `role_family_gate` (default true) prevent strong compensation or seniority from carrying a poor technical fit into document generation. The gate recognises DevOps, Platform, SRE, Cloud, Infrastructure, Automation, MLOps, Build/Release, and Security/DevSecOps titles; set `role_family_gate: false` or pass `--no-role-family-gate` to disable it. Roles below `min_tech_overlap` are marked `filtered_tech_overlap`; raise or lower the threshold to tune the application pool.
 
 `reapply_after_days` controls a cross-run ledger at `outputs/application_ledger.json`; the supplied configs use 14 days, while the code fallback is 30. Roles applied to within the cooldown are marked `previously_applied` and skip document generation. Pass `--ignore-ledger` to regenerate anyway, or `--reapply-after-days 0` to disable the cooldown for one run. Duplicate postings of the same company and title within a run are marked `duplicate_role` and applied to once.
 

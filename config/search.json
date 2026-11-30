@@ -61,7 +61,7 @@
     ],
     "application_format": "docx"
   },
-  "min_tech_overlap": 60,
+  "min_tech_overlap": 55,
   "role_family_gate": true,
   "reapply_after_days": 14,
   "max_applications": 15
