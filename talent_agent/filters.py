@@ -173,31 +173,51 @@ def filter_jobs(jobs: list[dict[str, Any]], config: dict[str, Any]) -> list[dict
         if arrangement in _WORKPLACE_ARRANGEMENTS and arrangement not in allowed_arrangements:
             continue
         kind = str(job.get("employment_type", "unknown")).lower()
-        # Unknown types remain eligible when both categories are selected; a single-category
-        # search requires a positive classification to avoid silently mixing job types.
         if kind in {"contract", "permanent"} and kind not in allowed_types:
-            continue
-        if kind == "unknown" and len(allowed_types) == 1:
             continue
         salary = str(job.get("salary", ""))
         compensation_period = _compensation_period(salary)
-        expected_period = "daily" if kind == "contract" else "annual" if kind == "permanent" else None
+        # Unknown types are kept when the other criteria pass. Use the stated
+        # pay period to decide whether to apply the contract or permanent floor.
+        if kind == "contract":
+            expected_period = "daily"
+            compensation_kind = "contract"
+            minimum = config["minimum_day_rate"]
+        elif kind == "permanent":
+            expected_period = "annual"
+            compensation_kind = "permanent"
+            minimum = config["minimum_annual_salary"]
+        elif compensation_period in {"daily", "hourly"}:
+            expected_period = "daily"
+            compensation_kind = "contract"
+            minimum = config["minimum_day_rate"]
+        elif compensation_period == "annual":
+            expected_period = "annual"
+            compensation_kind = "permanent"
+            minimum = config["minimum_annual_salary"]
+        else:
+            expected_period = None
+            compensation_kind = "contract" if "contract" in allowed_types else "permanent"
+            minimum = (
+                config["minimum_day_rate"]
+                if compensation_kind == "contract"
+                else config["minimum_annual_salary"]
+            )
         if (
             compensation_period
             and expected_period
             and compensation_period != expected_period
-            and not (kind == "contract" and compensation_period == "hourly")
+            and not (compensation_kind == "contract" and compensation_period == "hourly")
         ):
             continue
-        minimum = config["minimum_day_rate"] if kind == "contract" else config["minimum_annual_salary"] if kind == "permanent" else None
         if minimum is not None:
-            amount = _matching_compensation(salary, kind, str(config.get("currency", "GBP")))
+            amount = _matching_compensation(salary, compensation_kind, str(config.get("currency", "GBP")))
             exclude_unknown = (
                 not config.get(
                     "include_unknown_contract_compensation",
                     not config["exclude_unknown_compensation"],
                 )
-                if kind == "contract"
+                if compensation_kind == "contract"
                 else config["exclude_unknown_compensation"]
             )
             if amount is None and exclude_unknown:

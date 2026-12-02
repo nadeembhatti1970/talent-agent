@@ -35,6 +35,64 @@ class FilterJobsTests(unittest.TestCase):
             ["unknown-contract", "qualifying-contract"],
         )
 
+    def test_contract_range_passes_when_its_upper_bound_meets_the_minimum(self) -> None:
+        jobs = [
+            {"job_id": "range-passes", "employment_type": "contract", "salary": "£550-650 per day"},
+            {"job_id": "range-fails", "employment_type": "contract", "salary": "£550-599 per day"},
+        ]
+
+        self.assertEqual(
+            [job["job_id"] for job in filter_jobs(jobs, self.config)],
+            ["range-passes"],
+        )
+
+    def test_unknown_employment_type_is_kept_when_other_criteria_pass(self) -> None:
+        config = {**self.config, "employment_types": ["contract"]}
+        jobs = [
+            {"job_id": "unknown-day-rate", "employment_type": "unknown", "salary": "£650 per day"},
+            {"job_id": "unknown-low-day-rate", "employment_type": "unknown", "salary": "£550 per day"},
+            {"job_id": "unknown-no-rate", "employment_type": "unknown", "salary": "Not specified"},
+            {"job_id": "unknown-low-annual", "employment_type": "unknown", "salary": "£40,000 per year"},
+            {"job_id": "known-permanent", "employment_type": "permanent", "salary": "£650 per day"},
+        ]
+
+        self.assertEqual(
+            [job["job_id"] for job in filter_jobs(jobs, config)],
+            ["unknown-day-rate", "unknown-no-rate"],
+        )
+
+    def test_unknown_type_still_respects_workplace_and_clearance_filters(self) -> None:
+        config = {
+            **self.config,
+            "employment_types": ["contract"],
+            "workplace_arrangements": ["remote", "hybrid"],
+        }
+        jobs = [
+            {
+                "job_id": "unknown-onsite",
+                "employment_type": "unknown",
+                "salary": "£650 per day",
+                "workplace_arrangement": "onsite",
+            },
+            {
+                "job_id": "unknown-clearance",
+                "employment_type": "unknown",
+                "salary": "£650 per day",
+                "description": "Active SC clearance is essential.",
+            },
+            {
+                "job_id": "unknown-remote",
+                "employment_type": "unknown",
+                "salary": "£650 per day",
+                "workplace_arrangement": "remote",
+            },
+        ]
+
+        self.assertEqual(
+            [job["job_id"] for job in filter_jobs(jobs, config)],
+            ["unknown-remote"],
+        )
+
     def test_unknown_contract_setting_falls_back_to_general_policy(self) -> None:
         config = {**self.config, "include_unknown_contract_compensation": False}
         jobs = [{"job_id": "unknown", "employment_type": "contract", "salary": "Not specified"}]
